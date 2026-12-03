@@ -175,12 +175,71 @@ def test_update_only_when_newer():
 
 def test_load_env_from_process():
     values = {"RAADIO_ENV_CONFIG": "1", "STORAGE": "local", "WEB_USER": "komodo",
-              "WEB_PASS": "salajane"}
+              "WEB_PASS": "salajane", "FEED_MIGRATION_URL": "https://new.example.com"}
     with patch.dict(os.environ, values, clear=False):
         env = k.load_env(Path("/puuduv.env"))
     assert env["STORAGE"] == "local"
     assert env["WEB_USER"] == "komodo"
     assert env["WEB_PASS"] == "salajane"
+    assert env["FEED_MIGRATION_URL"] == "https://new.example.com"
+
+
+def test_feed_domain_migration_preserves_episode_identity():
+    from xml.etree import ElementTree as ET
+    ns = {"itunes": "http://www.itunes.com/dtds/podcast-1.0.dtd",
+          "atom": "http://www.w3.org/2005/Atom"}
+    record = {"key": "rec/2026-12-03_test.mp3", "start": "2026-12-03T10:00:00Z",
+              "show_id": "timer:vikerraadio-test", "show": "Test & saade", "duration": 60, "size": 123}
+    for slug in ("koik", w.show_slug(record["show_id"]), "empty-show"):
+        old = ET.fromstring(w.build_feed([record], "https://old.example.com", "test-token", slug))
+        assert old.find("channel/itunes:new-feed-url", ns) is None
+        new = ET.fromstring(w.build_feed([record], "https://old.example.com", "test-token", slug,
+                                        migration_url="https://new.example.com/"))
+        expected = f"https://new.example.com/feed/test-token/{slug}.xml"
+        assert new.findtext("channel/itunes:new-feed-url", namespaces=ns) == expected
+        assert new.find("channel/atom:link", ns).get("href") == expected
+        assert [x.text for x in old.findall("channel/item/guid")] == [x.text for x in new.findall("channel/item/guid")]
+        for item in new.findall("channel/item"):
+            assert item.find("guid").get("isPermaLink") == "false"
+            assert item.find("enclosure").get("url") == "https://new.example.com/feed/test-token/audio/" + record["key"]
+    for invalid in ("http://new.example.com", "https://new.example.com/feed", "https://user:pass@new.example.com"):
+        try:
+            w.build_feed([], "https://old.example", "test-token", "koik", migration_url=invalid)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Invalid migration URL accepted")
+
+
+def test_feed_migration_handler_keeps_auth_and_token_checks():
+    from urllib.request import urlopen, Request
+    from urllib.error import HTTPError
+
+    class Store:
+        def get_json(self, key, default=None):
+            return {"feed_token": "test-token"} if key == "config.json" else default
+
+        def list(self, prefix):
+            return []
+
+    server = w.start(Store(), port=0, host="127.0.0.1", auth=("test", "password"),
+                     migration_url="https://new.example.com")
+    base = f"http://127.0.0.1:{server.server_port}"
+    try:
+        for path, code in (("/api/config", 401), ("/feed/wrong/koik.xml", 404)):
+            try:
+                urlopen(base + path)
+            except HTTPError as error:
+                assert error.code == code
+            else:
+                raise AssertionError("Unauthorised request succeeded")
+        with urlopen(base + "/feed/test-token/koik.xml") as response:
+            assert b"<itunes:new-feed-url>https://new.example.com/feed/test-token/koik.xml</itunes:new-feed-url>" in response.read()
+        with urlopen(Request(base + "/feed/test-token/koik.xml", method="HEAD")) as response:
+            assert response.status == 200 and not response.read()
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 if __name__ == "__main__":

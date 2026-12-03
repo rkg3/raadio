@@ -1,0 +1,24 @@
+# Merge into Traefik's dynamic file; replace the old-domain router.
+# Replace the example hosts, entry point and certificate resolver with your own.
+# Keep the existing raadio service pointing to the recorder.
+http:
+  routers:
+    raadio-secure:
+      rule: 'Host(`new.example.com`)'
+      entryPoints: [websecure]
+      tls:
+        certResolver: myresolver
+      service: raadio
+    raadio-old:
+      rule: 'Host(`old.example.com`)'
+      entryPoints: [websecure]
+      tls:
+        certResolver: myresolver
+      middlewares: [raadio-domain-move]
+      service: noop@internal
+  middlewares:
+    raadio-domain-move:
+      redirectRegex:
+        regex: '^https?://old[.]example[.]com/(.*)$'
+        replacement: 'https://new.example.com/${1}'
+        permanent: true

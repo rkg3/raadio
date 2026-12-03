@@ -20,7 +20,7 @@ käi reposse, ehitusargumentidesse ega vestlusesse.
 
 Loo eraldi Git-põhine Compose application **Raadio image builder**:
 
-- Repository ja branch: `https://github.com/riffmasta/raadio`, `main`.
+- Repository ja branch: `https://github.com/OWNER/raadio`, `main`.
 - Compose location: `/compose.coolify.build.yaml`.
 - `RAADIO_IMAGE_REPOSITORY`: registri host ja tõmmise nimi, näiteks
   `registry.example.com/raadio` (ilma `https://` prefiksita). Sea see nii
@@ -46,7 +46,7 @@ ning eemalda aegunud tõmmiseid läbimõeldult, jättes kasutatavad versioonid a
 
 Loo Git-põhine Application, build pack **Docker Compose**:
 
-- Repository: `https://github.com/riffmasta/raadio`, branch `main`.
+- Repository: `https://github.com/OWNER/raadio`, branch `main`.
 - Base directory: `/`, Compose location: `/compose.coolify.runtime.yaml`.
 - `RAADIO_IMAGE_REPOSITORY`: sama registri host ja tõmmise nimi mis ehitajal;
   sea runtime-muutujaks. Vaikimisi tõmmatakse selle `latest` silt.
@@ -119,3 +119,56 @@ Käsk ei salvesta kasutaja tellimuste kõrvale uut testi ega väljasta paroole.
 - Ära kustuta rakendust koos volume'itega ega käivita `docker compose down -v`.
 - ERR-i kava imporditakse endiselt kasutaja brauseris järjehoidjaga;
   Coolify ei lisa ERR-i kaitsemeetmetest mööduvat päringut.
+
+## Domeeni vahetamine ja Apple Podcastsi tellimused
+
+Sama isikliku salvesti domeeni vahetamisel säilita rakendus, mõlemad volume'id,
+`config.json` podcasti võti ja salvestuste failinimed. Episoodi GUID tuleb
+failinimest ega sõltu domeenist. Ära loo uut salvestit ega vaheta feedi võtit.
+
+1. Lisa uue domeeni DNS ja HTTPS marsruut samale Traefikule ning salvestile.
+   Kontrolli uut aadressi telefonist samas võrgus või Tailscale'i kaudu.
+   Hoia olemasolev paroolikaitse; domeeni vahetus ei vaja avalikku porti.
+2. Sea olemasoleva runtime'i `WEB_URL=https://new.example.com` ning
+   `FEED_MIGRATION_URL=https://new.example.com` (ainult HTTPS algusaadress,
+   ilma `/feed/...` osata). Coolify Compose-failid edastavad mõlemad.
+   Muus Compose-paigalduses lisa ka `FEED_MIGRATION_URL` teenuse keskkonda.
+   Komodo kasutamisel uuenda keskkonnaseaded ka stack'i püsiseadistuses.
+3. Ehita ja juuruta muudetud kood saadete vahel. Migratsiooniseade lisab iga
+   feedi sisse selle uue aadressiga `<itunes:new-feed-url>` märgendi ning
+   kasutab uut domeeni ka feedi enda ja helifailide linkides. Tühjad feedid ja
+   saate-/taimerifeedid saavad sama käsitluse. Ilma seadeta on käitumine endine.
+   R2/Pages puhul sea sama muutuja Pages'i runtime-keskkonnas ja juuruta leht.
+4. Asenda vana domeeni Traefiku marsruut ümbersuunamisega, säilitades terve
+   tee ja päringuparameetrid. Näidis: `traefik-raadio-migration.example.yaml`.
+   Näidistes on reserveeritud domeenid `old.example.com` ja `new.example.com`.
+   Säilita olemasolev salvesti teenus ning kasuta oma entry point'i ja
+   sertifikaadi resolveri nimesid. Näidis on dünaamilise faili jaoks;
+   Docker Compose'i label'ites peab `${1}` asemel olema `$${1}`.
+5. Kontrolli GET-päringuga (ilma `-I` valikuta):
+
+   ```sh
+   curl -sS -D - -o /dev/null 'https://old.example.com/feed/test/koik.xml?check=1'
+   ```
+
+   Oodatud vastus on 301 ning Location
+   `https://new.example.com/feed/test/koik.xml?check=1`. Traefik 3.8 annab
+   HEAD-päringule 308, GET-päringule 301. Testvõti ei ava päris salvestusi.
+   Kontrolli päris feedi privaatselt: uus XML sisaldab uut aadressi, episoodide
+   GUID-id on samad, heli töötab ning vale võti saab 404. Ära kopeeri päris
+   feedi aadressi logisse ega vestlusesse. Kontrolli ka paroolita `/api/config`
+   ja `/api/recordings` päringute keelamist, kui parool on seadistatud.
+6. Värskenda olemasolevat Apple Podcastsi tellimust ja esita üks episood.
+   Tellimust pole vaja eemaldada ega uuesti lisada.
+
+Apple soovitab säilitada ümbersuunamise ja migratsioonimärgendi vähemalt neli
+nädalat: https://podcasters.apple.com/support/837-change-the-rss-feed-url.
+Hoia vana domeeni DNS ja HTTPS ümbersuunamine võimalusel alaliselt alles,
+sest varem salvestatud helilingid võivad endiselt vana domeeni kasutada.
+Traefiku seade: https://doc.traefik.io/traefik/reference/routing-configuration/http/middlewares/redirectregex/.
+
+Tagasipööramine: enne püsiva ümbersuunamise aktiveerimist saab eemaldada
+`FEED_MIGRATION_URL` ja taastada vana `WEB_URL` ning marsruudi. Pärast
+migratsiooni algust võivad kliendid uut aadressi juba mäletada; siis hoia
+mõlemad domeenid sama salvesti küljes, eemalda ümbersuunamine ja taga uue
+feed-aadressi töö ka koodi tagasipööramisel.

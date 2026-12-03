@@ -96,7 +96,7 @@ def find_conf():
 CRED_FILE = find_conf()
 SSL_CTX = ssl.create_default_context(cafile=certifi.where())
 ENV_CONFIG_KEYS = {
-    "STORAGE", "LOCAL_DIR", "WEB", "WEB_PORT", "WEB_USER", "WEB_PASS", "WEB_URL",
+    "STORAGE", "LOCAL_DIR", "WEB", "WEB_PORT", "WEB_USER", "WEB_PASS", "WEB_URL", "FEED_MIGRATION_URL",
     "R2_ENDPOINT", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY",
     "KUKU_STREAM_URL", "KUKU_SCHEDULE_URL", "FFMPEG", "LOG_FILE", "UPDATE_CHECK", "UPDATE_URL",
 }
@@ -985,7 +985,8 @@ class Recorder:
             if "url" not in lan:
                 lan["url"] = f"http://{lan_address()}:{port}"
             return lan["url"]
-        webserver.start(self.store, port=port, auth=auth, lan=lan_url)
+        webserver.start(self.store, port=port, auth=auth, lan=lan_url,
+                        migration_url=self.env.get("FEED_MIGRATION_URL"))
         # aadressi leidmine võib aeglane olla – ära hoia käivitust kinni
         threading.Thread(target=lambda: log(f"veebileht: {lan_url()}"
                                             + ("" if auth else "  (parool puudub – ainult koduvõrgus!)")), daemon=True).start()
