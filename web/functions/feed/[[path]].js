@@ -24,7 +24,7 @@ export async function onRequest({ env, request, params }) {
   // saate nimi ka siis, kui salvestusi veel pole (tellitud saade / taimer)
   const cfg = (await (await env.KUKU.get("config.json"))?.json()) || {};
   const named = [...(cfg.shows || []), ...(cfg.timers || [])].find((s) => showSlug(s.id) === m[1]);
-  const xml = buildFeed(await listJson(env, "rec/"), { base: url.origin, token, slug: m[1], name: named?.name });
+  const xml = buildFeed(await listJson(env, "rec/"), { base: url.origin, token, slug: m[1], name: named?.name, migrationUrl: env.FEED_MIGRATION_URL });
   return new Response(request.method === "HEAD" ? null : xml, {
     headers: { "content-type": "application/rss+xml; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" },
   });

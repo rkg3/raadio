@@ -14,7 +14,14 @@ function when(iso) {
 }
 
 // recs: rec/*.json metaandmed; slug: "koik" või saate slug
-export function buildFeed(recs, { base, token, slug, name }) {
+export function buildFeed(recs, { base, token, slug, name, migrationUrl }) {
+  if (migrationUrl) {
+    const target = new URL(migrationUrl);
+    if (target.protocol !== "https:" || target.username || target.password || target.pathname !== "/" || target.search || target.hash) {
+      throw new Error("FEED_MIGRATION_URL must be an HTTPS origin without a path");
+    }
+    base = target.origin;
+  }
   const all = slug === "koik";
   const items = recs
     .filter((r) => r.key?.startsWith("rec/") && (all || showSlug(r.show_id) === slug))
@@ -43,7 +50,7 @@ export function buildFeed(recs, { base, token, slug, name }) {
 <description>Isiklikud raadiosalvestused – privaatne feed, ära jaga.</description>
 <language>et</language>
 <itunes:block>Yes</itunes:block>
-<itunes:explicit>false</itunes:explicit>${image ? `\n<itunes:image href="${x(image)}"/>\n<image><url>${x(image)}</url><title>${x(title)}</title><link>${x(base)}</link></image>` : ""}
+<itunes:explicit>false</itunes:explicit>${migrationUrl ? `\n<itunes:new-feed-url>${x(self)}</itunes:new-feed-url>` : ""}${image ? `\n<itunes:image href="${x(image)}"/>\n<image><url>${x(image)}</url><title>${x(title)}</title><link>${x(base)}</link></image>` : ""}
 ${body}
 </channel>
 </rss>`;

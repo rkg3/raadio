@@ -19,6 +19,7 @@ services:
       WEB_USER: ${WEB_USER:-raadio}
       WEB_PASS: ${SERVICE_PASSWORD_RAADIO:?}
       WEB_URL: ${WEB_URL:?}
+      FEED_MIGRATION_URL: ${FEED_MIGRATION_URL:-}
       UPDATE_CHECK: "0"
       TZ: Europe/Tallinn
     volumes:

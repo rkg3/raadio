@@ -140,8 +140,17 @@ def _hms(sec):
     return f"{sec // 3600:02d}:{sec % 3600 // 60:02d}:{sec % 60:02d}"
 
 
-def build_feed(recs, base, token, slug, name=None):
+def build_feed(recs, base, token, slug, name=None, migration_url=None):
     from email.utils import format_datetime
+    migration = ""
+    if migration_url:
+        target = urlparse(migration_url)
+        if (target.scheme != "https" or not target.hostname or target.username is not None
+                or target.password is not None or target.path not in ("", "/")
+                or target.query or target.fragment):
+            raise ValueError("FEED_MIGRATION_URL must be an HTTPS origin without a path")
+        base = migration_url.rstrip("/")
+        migration = f'\n<itunes:new-feed-url>{_x(f"{base}/feed/{token}/{slug}.xml")}</itunes:new-feed-url>'
     allf = slug == "koik"
     items = sorted((r for r in recs if r.get("key", "").startswith("rec/") and (allf or show_slug(r.get("show_id")) == slug)),
                    key=lambda r: r["start"], reverse=True)
@@ -174,13 +183,13 @@ def build_feed(recs, base, token, slug, name=None):
 <description>Isiklikud raadiosalvestused – privaatne feed, ära jaga.</description>
 <language>et</language>
 <itunes:block>Yes</itunes:block>
-<itunes:explicit>false</itunes:explicit>{img}
+<itunes:explicit>false</itunes:explicit>{migration}{img}
 {chr(10).join(out)}
 </channel>
 </rss>"""
 
 
-def make_handler(store, auth, lan=None):
+def make_handler(store, auth, lan=None, migration_url=None):
     stations_def = json.loads(STATIONS_FILE.read_text(encoding="utf-8"))
 
     class Handler(BaseHTTPRequestHandler):
@@ -399,7 +408,7 @@ def make_handler(store, auth, lan=None):
             recs = [mm for k, _ in store.list("rec/") if k.endswith(".json") and (mm := store.get_json(k, None))]
             cfg = store.get_json("config.json", {}) or {}
             named = next((s.get("name") for s in (cfg.get("shows") or []) + (cfg.get("timers") or []) if show_slug(s.get("id")) == m[1]), None)
-            body = build_feed(recs, f"{proto}://{host}", token, m[1], named).encode()
+            body = build_feed(recs, f"{proto}://{host}", token, m[1], named, migration_url).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/rss+xml; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -425,8 +434,8 @@ def make_handler(store, auth, lan=None):
     return Handler
 
 
-def start(store, port=8788, auth=None, host="0.0.0.0", lan=None):
-    srv = ThreadingHTTPServer((host, port), make_handler(store, auth, lan))
+def start(store, port=8788, auth=None, host="0.0.0.0", lan=None, migration_url=None):
+    srv = ThreadingHTTPServer((host, port), make_handler(store, auth, lan, migration_url))
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True, name="web").start()
     return srv
